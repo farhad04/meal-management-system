@@ -1,478 +1,702 @@
-
 <!DOCTYPE html>
-<html lang="en">
+<html lang="bn">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Bachelar Meal System</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ব্যাচেলর মিল সিস্টেম</title>
 
-<link rel="stylesheet" href="style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
-<link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
+  <link rel="manifest" href="manifest.json">
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 </head>
 <body>
 
-<div class="login-page" id="loginPage">
-    <div class="login-card">
-<img src="logo.png" class="login-logo">
-<h1 class="bangla-title">ব্যাচেলর মিল সিস্টেম</h1>
-<p class="bangla-sub">আমাদের মিল, আলী ভাইয়ের যত্ন</p>
+  <!-- Background Ambient Glows -->
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+  <div class="bg-orb orb-3"></div>
 
-        
+  <!-- ================= LOGIN PAGE ================= -->
+  <div class="login-page" id="loginPage">
+    <div class="login-card glass-card">
+      <div class="logo-ring">
+        <img src="logo.png" class="login-logo" alt="Logo" onerror="this.style.display='none'">
+      </div>
+      <h1 class="bangla-title">ব্যাচেলর মিল সিস্টেম</h1>
+      <p class="bangla-sub">আমাদের মিল, আলী ভাইয়ের যত্ন</p>
 
+      <div class="input-group">
+        <label for="username">অ্যাকাউন্ট নির্বাচন করুন</label>
         <select id="username">
-    <option value="">Select Account</option>
-    <option value="Admin">Admin</option>
-</select>
+          <option value="">Select Account</option>
+          <option value="Admin">Admin</option>
+        </select>
+      </div>
 
-        <input type="password" id="password" placeholder="Password">
+      <div class="input-group">
+        <label for="password">পাসওয়ার্ড</label>
+        <input type="password" id="password" placeholder="আপনার পাসওয়ার্ড লিখুন" onkeydown="if(event.key==='Enter') login()">
+      </div>
 
-        <button onclick="login()">লগইন</button>
+      <button class="btn-primary login-btn" onclick="login()">লগইন করুন</button>
     </div>
-</div>
+  </div>
 
+  <!-- ================= SIDEBAR DRAWER OVERLAY ================= -->
+  <div class="drawer-overlay" id="drawerOverlay" onclick="closeMenu()"></div>
 
-<div class="dashboard hidden" id="dashboard">
-
-<div class="notice-wrapper">
-<button class="notice-btn" onclick="toggleNotice()">📢 নোটিশ</button>
-</div>
-
-<div id="noticePopup" class="notice-popup" style="display:none;">
-<h3>📢 নোটিশ বোর্ড</h3>
-<p id="noticeText">কোনো নোটিশ নেই</p>
-<button onclick="toggleNotice()">বন্ধ</button>
-</div>
-
-
-    <div class="topbar">
+  <!-- ================= SLIDE-OUT MENU DRAWER ================= -->
+  <aside class="side-drawer" id="sideDrawer">
+    <div class="drawer-header">
+      <div class="drawer-brand">
+        <img src="logo.png" alt="Logo" class="drawer-logo" onerror="this.style.display='none'">
         <div>
-            <h2 id="welcome"></h2>
-            <span>Realtime Dashboard</span>
+          <h3 id="drawerUserName">User</h3>
+          <span class="role-badge" id="drawerUserRole">সদস্য</span>
         </div>
-
-        <button onclick="logout()">লগআউট</button>
+      </div>
+      <button class="icon-btn close-drawer-btn" onclick="closeMenu()" aria-label="মেনু বন্ধ করুন">✕</button>
     </div>
 
-    <div class="notice-banner">
-    ⚠️ লগইনের পর একবার রিফ্রেস করবা❗আর রাত ৯ টার মধ্যে মিল দিতে হবে!
+    <div class="drawer-scroll">
+      <div class="drawer-section-label">প্রধান মেনু</div>
+      <nav class="drawer-nav">
+        <button class="drawer-item" onclick="navigateTo('topSection')">
+          <span class="drawer-icon">🏠</span>
+          <span>ড্যাশবোর্ড</span>
+        </button>
+
+        <button class="drawer-item member-only-item" onclick="navigateTo('mealBox')">
+          <span class="drawer-icon">🍽️</span>
+          <span>দৈনিক মিল এন্ট্রি</span>
+        </button>
+
+        <button class="drawer-item" onclick="closeMenu(); toggleNextMeals();">
+          <span class="drawer-icon">📅</span>
+          <span>আগামী দিনের মিল</span>
+        </button>
+
+        <button class="drawer-item" onclick="navigateTo('mealTableCard')">
+          <span class="drawer-icon">📋</span>
+          <span>মিলের হিসাব</span>
+        </button>
+
+        <button class="drawer-item" onclick="closeMenu(); openMealFullscreen();">
+          <span class="drawer-icon">⛶</span>
+          <span>ফুল স্ক্রিন মিল শিট</span>
+        </button>
+
+        <button class="drawer-item" onclick="closeMenu(); toggleNotice();">
+          <span class="drawer-icon">📢</span>
+          <span>নোটিশ বোর্ড</span>
+        </button>
+      </nav>
+
+      <div class="drawer-section-label">টাকা ও হিসাব</div>
+      <nav class="drawer-nav">
+        <button class="drawer-item" onclick="navigateTo('paymentBox')">
+          <span class="drawer-icon">💳</span>
+          <span>টাকা জমা ও ব্যালেন্স</span>
+        </button>
+
+        <button class="drawer-item admin-only-item" onclick="navigateTo('mamaPaymentBox')">
+          <span class="drawer-icon">🍛</span>
+          <span>আলী ভাই পেমেন্ট</span>
+        </button>
+
+        <button class="drawer-item" onclick="navigateTo('mamaHistoryCard')">
+          <span class="drawer-icon">📜</span>
+          <span>আলী ভাইয়ের পেমেন্ট হিসাব</span>
+        </button>
+
+        <button class="drawer-item admin-only-item" onclick="openMemberCostsFromMenu()">
+          <span class="drawer-icon">💰</span>
+          <span>সদস্যদের ব্যালেন্স ও খরচ</span>
+        </button>
+
+        <button class="drawer-item admin-only-item" onclick="navigateTo('adminDepositPanel')">
+          <span class="drawer-icon">✅</span>
+          <span>জমার রিকোয়েস্ট</span>
+          <span class="nav-badge hidden" id="pendingDepositBadge">0</span>
+        </button>
+      </nav>
+
+      <div class="drawer-section-label admin-only-item">অ্যাডমিন কন্ট্রোল</div>
+      <nav class="drawer-nav admin-only-item">
+        <button class="drawer-item" onclick="openAdminTool('noticeToolSection')">
+          <span class="drawer-icon">📝</span>
+          <span>নোটিশ লিখুন</span>
+        </button>
+
+        <button class="drawer-item" onclick="openAdminTool('popupImageManagerBox', true)">
+          <span class="drawer-icon">🖼️</span>
+          <span>পপআপ ইমেজ ম্যানেজমেন্ট</span>
+        </button>
+
+        <button class="drawer-item" onclick="openAdminTool('adminMealEditor', true)">
+          <span class="drawer-icon">🛠️</span>
+          <span>অ্যাডমিন মিল ম্যানেজমেন্ট</span>
+        </button>
+
+        <button class="drawer-item" onclick="openAdminTool('memberManagementBox', true)">
+          <span class="drawer-icon">👥</span>
+          <span>মেম্বার ম্যানেজমেন্ট</span>
+        </button>
+
+        <button class="drawer-item" onclick="openAdminTool('monthlyArchiveBox', true)">
+          <span class="drawer-icon">📚</span>
+          <span>পুরোনো মাসের হিসাব</span>
+        </button>
+
+        <button class="drawer-item danger-item" onclick="openAdminTool('monthClearSection')">
+          <span class="drawer-icon">🗑️</span>
+          <span>মাসের হিসাব ক্লিয়ার</span>
+        </button>
+      </nav>
     </div>
 
-    <div class="main-grid">
+    <div class="drawer-footer">
+      <button class="btn-danger logout-drawer-btn" onclick="logout()">🚪 লগআউট</button>
+    </div>
+  </aside>
 
-        <div class="meal-card" id="mealBox">
+  <!-- ================= MAIN DASHBOARD ================= -->
+  <div class="dashboard hidden" id="dashboard">
 
-            <h3>দৈনিক মিল এন্ট্রি</h3>
-
-            <label>শুরু তারিখ</label>
-<input type="date" id="fromDate">
-
-<label>শেষ তারিখ</label>
-<input type="date" id="toDate">
-
-            <div class="meal-grid">
-
-                <div>
-                    <label> সকাল (20৳)</label>
-                    <select id="breakfast">
-                        <option>0</option>
-                        <option>1</option>
-                        <option>2</option>
-                        <option>3</option>
-                        <option>4</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label> দুপুর (50৳)</label>
-                    <select id="lunch">
-                        <option>0</option>
-                        <option>1</option>
-                        <option>2</option>
-                        <option>3</option>
-                        <option>4</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label> রাত (50৳)</label>
-                    <select id="dinner">
-                        <option>0</option>
-                        <option>1</option>
-                        <option>2</option>
-                        <option>3</option>
-                        <option>4</option>
-                    </select>
-                </div>
-
-            </div>
-
-            <button onclick="saveMeal()">মিল সংরক্ষণ করুন</button>
-
+    <!-- Top Glossy Sticky Navbar -->
+    <header class="topbar glass-nav" id="topSection">
+      <div class="topbar-left">
+        <button class="menu-toggle-btn" onclick="openMenu()" aria-label="মেনু খুলুন">
+          <span></span>
+          <span></span>
+          <span></span>
+        </button>
+        <div class="brand-info">
+          <h2 id="welcome">Welcome</h2>
+          <span class="live-pill"><span class="live-dot"></span> Realtime Dashboard</span>
         </div>
-        <div
-  id="adminMealDate"
-  style="
-    display:none;
-    width:100%;
-    text-align:center;
-    font-size:18px;
-    font-weight:700;
-    margin:15px 0 12px 0;
-    color:#ffffff;
-    text-shadow:0 1px 3px rgba(0,0,0,0.5);
-  "
->
-  📅 Meal Date: --
-        </div>
+      </div>
 
-        <div class="stats-grid">
+      <div class="topbar-actions">
+        <button class="action-pill notice-pill" onclick="toggleNotice()">
+          <span>📢</span> <span class="hide-xs">নোটিশ</span>
+        </button>
+        <button class="action-pill logout-pill" onclick="logout()">
+          <span>🚪</span> <span class="hide-xs">লগআউট</span>
+        </button>
+      </div>
+    </header>
 
-            <div class="stat-card">
-                <h4>🌅 সকাল</h4>
-                <p id="totalBreakfast">0</p>
+    <div class="dashboard-content">
+
+      <!-- Notice Banner -->
+      <div class="notice-banner">
+        ⚠️ লগইনের পর একবার রিফ্রেস করবা❗আর রাত ৯ টার মধ্যে মিল দিতে হবে!
+      </div>
+
+      <!-- Main Top Grid: Meal Entry + Stats -->
+      <div class="main-grid" id="mainGrid">
+
+        <!-- Member Meal Entry Card -->
+        <div class="meal-card glass-card" id="mealBox">
+          <div class="card-header">
+            <h3>🍽️ দৈনিক মিল এন্ট্রি</h3>
+            <span class="month-chip" id="runningMonthBadge">চলতি মাস</span>
+          </div>
+
+          <div class="date-row">
+            <div class="input-group">
+              <label for="fromDate">শুরু তারিখ</label>
+              <input type="date" id="fromDate">
+            </div>
+            <div class="input-group">
+              <label for="toDate">শেষ তারিখ</label>
+              <input type="date" id="toDate">
+            </div>
+          </div>
+
+          <div class="meal-grid">
+            <div class="meal-select-box">
+              <label for="breakfast">🌅 সকাল (20৳)</label>
+              <select id="breakfast">
+                <option value="0">0</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
             </div>
 
-            <div class="stat-card">
-                <h4>☀️ দুপুর</h4>
-                <p id="totalLunch">0</p>
+            <div class="meal-select-box">
+              <label for="lunch">☀️ দুপুর (50৳)</label>
+              <select id="lunch">
+                <option value="0">0</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
             </div>
 
-            <div class="stat-card">
-                <h4>🌙 রাত</h4>
-                <p id="totalDinner">0</p>
+            <div class="meal-select-box">
+              <label for="dinner">🌙 রাত (50৳)</label>
+              <select id="dinner">
+                <option value="0">0</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
             </div>
-            <button
-  id="copyTomorrowMealBtn"
-  onclick="copyTomorrowMeal()"
-  style="
-    display:none;
-    width:auto;
-    padding:10px 14px;
-    font-size:13px;
-    border:none;
-    border-radius:8px;
-    background:#22c55e;
-    color:white;
-    justify-self:center;
-    align-self:center;
-  "
->
-  📋 কপি
-</button>
+          </div>
 
+          <button class="btn-primary" onclick="saveMeal()">💾 মিল সংরক্ষণ করুন</button>
         </div>
 
-            <div class="total-stats-row">
+        <!-- Stats Column -->
+        <div class="stats-column">
+          <div class="admin-date-bar glass-pill hidden" id="adminMealDateBar">
+            <span id="adminMealDate">📅 Meal Date: --</span>
+            <button id="copyTomorrowMealBtn" class="btn-copy" onclick="copyTomorrowMeal()">
+              📋 কপি
+            </button>
+          </div>
 
-  <div class="stat-card">
-    <h4>🍽️ মোট মিলs</h4>
-    <p id="totalMeals">0</p>
-  </div>
+          <div class="stats-grid">
+            <div class="stat-card glass-card accent-amber">
+              <h4>🌅 সকাল</h4>
+              <p id="totalBreakfast">0</p>
+            </div>
 
-  <div class="stat-card">
-    <h4>💰 মোট খরচ</h4>
-    <p>৳ <span id="totalCost">0</span></p>
-  </div>
+            <div class="stat-card glass-card accent-cyan">
+              <h4>☀️ দুপুর</h4>
+              <p id="totalLunch">0</p>
+            </div>
 
-</div>
+            <div class="stat-card glass-card accent-violet">
+              <h4>🌙 রাত</h4>
+              <p id="totalDinner">0</p>
+            </div>
+          </div>
 
+          <div class="total-stats-row">
+            <div class="stat-card glass-card accent-blue">
+              <h4>🍽️ মোট মিল</h4>
+              <p id="totalMeals">0</p>
+            </div>
 
- </div>
+            <div class="stat-card glass-card accent-emerald">
+              <h4>💰 মোট খরচ</h4>
+              <p>৳ <span id="totalCost">0</span></p>
+            </div>
+          </div>
+        </div>
 
-    
-        <div class="payment-card" id="paymentBox">
+      </div>
 
-            <h3>টাকা জমা</h3>
+      <!-- Payment Cards Grid -->
+      <div class="payment-grid">
+        <!-- Member / Admin Deposit Card -->
+        <div class="payment-card glass-card" id="paymentBox">
+          <div class="card-header">
+            <h3>💳 টাকা জমা</h3>
+          </div>
 
+          <div class="input-group">
+            <label for="paymentDate">তারিখ</label>
             <input type="date" id="paymentDate">
+          </div>
 
-            <select id="paymentMember">
-</select>
+          <div class="input-group">
+            <label for="paymentMember">সদস্য</label>
+            <select id="paymentMember"></select>
+          </div>
 
-<input type="number" id="paymentAmount" placeholder="টাকার পরিমাণ">
+          <div class="input-group">
+            <label for="paymentAmount">টাকার পরিমাণ (৳)</label>
+            <input type="number" id="paymentAmount" placeholder="টাকার পরিমাণ লিখুন" min="1">
+          </div>
 
-            <button onclick="savePayment()">টাকা জমা দিন</button>
+          <button class="btn-primary" onclick="savePayment()">টাকা জমা দিন</button>
 
-            <div class="balance-box" id="paymentBalanceBox">
-                <h4>Total Deposit: ৳ <span id="totalDeposit">0</span></h4>
-                <h4>Meal 💰 খরচ: ৳ <span id="usedCost">0</span></h4>
-                <h4>Current Balance: ৳ <span id="currentBalance">0</span></h4>
+          <div class="balance-box" id="paymentBalanceBox">
+            <div class="balance-row">
+              <span>পূর্বের ব্যালেন্স (আগের মাস)</span>
+              <strong>৳ <span id="openingBalanceDisplay">0</span></strong>
+            </div>
+            <div class="balance-row">
+              <span>মোট জমা (চলতি মাস)</span>
+              <strong class="text-green">৳ <span id="totalDeposit">0</span></strong>
+            </div>
+            <div class="balance-row">
+              <span>মিল খরচ (চলতি মাস)</span>
+              <strong class="text-amber">৳ <span id="usedCost">0</span></strong>
+            </div>
+            <div class="balance-row highlight-row">
+              <span>বর্তমান ব্যালেন্স</span>
+              <strong>৳ <span id="currentBalance">0</span></strong>
             </div>
 
-        </div>
-        
-    <div class="payment-card" id="mamaPaymentBox">
-
-        <h3>AliVai Payment</h3>
-
-        <input type="date" id="AliVaiDate">
-
-        <input type="number" id="AliVaiAmount" placeholder="Enter Amount">
-
-        <button onclick="saveMamaPayment()">Save AliVai Payment</button>
-
-        <div class="balance-box">
-            <h4>Total AliVai Payment: ৳ <span id="totalAliVaiPayment">0</span></h4>
-            <h4>🍽️ মোট মিল 💰 খরচ: ৳ <span id="AliVaiMealCost">0</span></h4>
-            <h4>Remaining: ৳ <span id="remainingAliVaiBalance">0</span></h4>
+            <div class="my-deposit-history" id="memberDepositHistoryWrap">
+              <div class="mini-title">আমার জমা স্ট্যাটাস</div>
+              <div id="memberDepositHistoryList"></div>
+            </div>
+          </div>
         </div>
 
-    </div>
+        <!-- AliVai Payment Card (Admin Only) -->
+        <div class="payment-card glass-card" id="mamaPaymentBox">
+          <div class="card-header">
+            <h3>🍛 আলী ভাই পেমেন্ট</h3>
+          </div>
 
+          <div class="input-group">
+            <label for="AliVaiDate">তারিখ</label>
+            <input type="date" id="AliVaiDate">
+          </div>
 
-    <div class="table-card">
+          <div class="input-group">
+            <label for="AliVaiAmount">টাকার পরিমাণ (৳)</label>
+            <input type="number" id="AliVaiAmount" placeholder="টাকার পরিমাণ লিখুন" min="1">
+          </div>
 
-        
-<div class="next-meal-btn-wrap">
-<button class="nextMealBtn" onclick="toggleNextMeals()">📅 আগামী দিনের মিল</button>
-</div>
+          <button class="btn-emerald" onclick="saveMamaPayment()">Save AliVai Payment</button>
 
-<div id="nextMealPopup" class="next-meal-popup" style="display:none;">
-<h3>📅 আগামী দিনের মিল</h3>
-<div id="nextMealList"></div>
-<button onclick="toggleNextMeals()">বন্ধ</button>
-</div>
+          <div class="balance-box">
+            <div class="balance-row">
+              <span>মোট আলী ভাই পেমেন্ট</span>
+              <strong class="text-green">৳ <span id="totalAliVaiPayment">0</span></strong>
+            </div>
+            <div class="balance-row">
+              <span>মোট মিল খরচ</span>
+              <strong class="text-amber">৳ <span id="AliVaiMealCost">0</span></strong>
+            </div>
+            <div class="balance-row highlight-row">
+              <span>অবশিষ্ট (Remaining)</span>
+              <strong>৳ <span id="remainingAliVaiBalance">0</span></strong>
+            </div>
+          </div>
+        </div>
+      </div>
 
-<button id="fullscreenMealBtn" onclick="openMealFullscreen()" style="float:right">⛶ ফুল স্ক্রিন</button><h3 id="tableTitle">মিলের হিসাব</h3>
+      <!-- Meal Records Table Card -->
+      <div class="table-card glass-card" id="mealTableCard">
+        <div class="table-card-header">
+          <h3 id="tableTitle">মিলের হিসাব</h3>
+          <div class="table-toolbar">
+            <button class="btn-soft" onclick="toggleNextMeals()">📅 আগামী দিনের মিল</button>
+            <button id="fullscreenMealBtn" class="btn-soft accent-soft" onclick="openMealFullscreen()">⛶ ফুল স্ক্রিন</button>
+          </div>
+        </div>
 
         <div class="table-wrapper">
-
-            <table>
-                <thead>
-                    <tr>
-                        <th>তারিখ</th>
-                        <th>নাম</th>
-                        <th>সকাল</th>
-                        <th>দুপুর</th>
-                        <th>রাত</th>
-                        <th>🍽️ মোট মিল</th>
-                        <th>💰 খরচ</th><th>⚙️ কার্যক্রম</th>
-                    </tr>
-                </thead>
-
-                <tbody id="tableBody"></tbody>
-
-            </table>
-
-        </div>
-
-    </div>
-
-    
-    <div class="member-cost-card" onclick="toggleMemberCosts()">
-        <h3>Total Member 💰 খরচ</h3>
-        <p>৳ <span id="grandTotalCost">0</span></p>
-    </div>
-
-    <div class="member-cost-list hidden" id="memberCostList"></div>
-
-
-
-
-    
-<div class="table-card" id="adminDepositPanel">
-    <h3>Member Deposit Requests</h3>
-    <div class="table-wrapper">
-        <table>
+          <table>
             <thead>
-                <tr>
-                    <th>নাম</th>
-                    <th>তারিখ</th>
-                    <th>Amount</th>
-                    <th>Status</th>
-                    <th>⚙️ কার্যক্রম</th>
-                </tr>
+              <tr>
+                <th>তারিখ</th>
+                <th>নাম</th>
+                <th>সকাল</th>
+                <th>দুপুর</th>
+                <th>রাত</th>
+                <th>🍽️ মোট</th>
+                <th>💰 খরচ</th>
+                <th>⚙️ কার্যক্রম</th>
+              </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Admin Member Total Cost & Balance Card -->
+      <div class="member-cost-card glass-card" id="memberCostCard" onclick="toggleMemberCosts()">
+        <div class="member-cost-top">
+          <div>
+            <h3>👥 Total Member মিল খরচ ও ব্যালেন্স</h3>
+            <span class="subtle-hint">বিস্তারিত দেখতে ক্লিক করুন</span>
+          </div>
+          <p class="grand-cost-val">৳ <span id="grandTotalCost">0</span></p>
+        </div>
+      </div>
+
+      <div class="member-cost-list glass-card hidden" id="memberCostList"></div>
+
+      <!-- Admin Deposit Requests Panel -->
+      <div class="table-card glass-card" id="adminDepositPanel">
+        <div class="table-card-header">
+          <h3>✅ Member Deposit Requests</h3>
+        </div>
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>নাম</th>
+                <th>তারিখ</th>
+                <th>Amount</th>
+                <th>Status</th>
+                <th>⚙️ কার্যক্রম</th>
+              </tr>
             </thead>
             <tbody id="depositTableBody"></tbody>
-        </table>
+          </table>
+        </div>
+      </div>
+
+      <!-- Admin Tools Panel -->
+      <div class="admin-panel-tools glass-card" id="adminPanelTools" style="display:none;">
+        <div class="card-header">
+          <h3>⚙️ অ্যাডমিন কন্ট্রোল প্যানেল</h3>
+        </div>
+
+        <!-- Notice Editor -->
+        <div class="admin-subcard" id="noticeToolSection">
+          <h4>📢 নোটিশ লিখুন</h4>
+          <textarea id="noticeInput" placeholder="সকল সদস্যের জন্য নোটিশ লিখুন..."></textarea>
+          <button class="btn-emerald" onclick="saveNotice()">নোটিশ সেভ করুন</button>
+        </div>
+
+        <!-- Admin Action Toggle Buttons -->
+        <div class="admin-tool-buttons">
+          <button type="button" class="btn-tool" onclick="toggleAdminMealEditor()">
+            🍽️ Admin Meal Management
+          </button>
+          <button type="button" class="btn-tool" onclick="toggleMemberManagement()">
+            👥 Member Management
+          </button>
+          <button type="button" class="btn-tool" onclick="toggleMonthlyArchives()">
+            📚 পুরোনো মাসের হিসাব
+          </button>
+          <button type="button" class="btn-tool" onclick="togglePopupImageManager()">
+            🖼️ পপআপ ইমেজ ম্যানেজমেন্ট
+          </button>
+        </div>
+
+        <!-- Admin Meal Editor -->
+        <div id="adminMealEditor" class="admin-subcard collapsible-box" style="display:none;">
+          <h4>🍽️ Admin-এর মিল এন্ট্রি ও পরিবর্তন</h4>
+
+          <div class="date-row">
+            <div class="input-group">
+              <label for="adminEditMealDate">তারিখ নির্বাচন</label>
+              <input type="date" id="adminEditMealDate">
+            </div>
+            <div class="input-group">
+              <label for="adminEditMealMember">সদস্য নির্বাচন</label>
+              <select id="adminEditMealMember">
+                <option value="">সদস্য নির্বাচন করুন</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="meal-grid">
+            <div class="meal-select-box">
+              <label for="adminEditBreakfast">🌅 সকাল (20৳)</label>
+              <select id="adminEditBreakfast">
+                <option value="0">0</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </div>
+
+            <div class="meal-select-box">
+              <label for="adminEditLunch">☀️ দুপুর (50৳)</label>
+              <select id="adminEditLunch">
+                <option value="0">0</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </div>
+
+            <div class="meal-select-box">
+              <label for="adminEditDinner">🌙 রাত (50৳)</label>
+              <select id="adminEditDinner">
+                <option value="0">0</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </div>
+          </div>
+
+          <button type="button" class="btn-primary" onclick="saveAdminMeal()">
+            💾 মিল সংরক্ষণ / পরিবর্তন
+          </button>
+          <p id="adminMealEditorStatus" class="status-note"></p>
+        </div>
+
+        <!-- Member Management -->
+        <div id="memberManagementBox" class="admin-subcard collapsible-box" style="display:none;">
+          <h4>👥 মেম্বার ম্যানেজমেন্ট</h4>
+          <div class="date-row">
+            <input type="text" id="newMemberName" placeholder="নতুন Member নাম">
+            <input type="text" id="newMemberPassword" placeholder="Password">
+          </div>
+          <button class="btn-primary" onclick="addMember()">➕ Member Add</button>
+          <div id="memberManagementList" class="member-mgmt-list"></div>
+        </div>
+
+        <!-- Monthly Archive -->
+        <div id="monthlyArchiveBox" class="admin-subcard collapsible-box" style="display:none;">
+          <h4>📚 পুরোনো মাসের হিসাব (Monthly Archive)</h4>
+          <div id="monthlyArchiveList" class="archive-list"></div>
+        </div>
+
+        <!-- Popup Image Management (Member Login Popup) -->
+        <div id="popupImageManagerBox" class="admin-subcard collapsible-box" style="display:none;">
+          <h4>🖼️ মেম্বার লগইন পপআপ ইমেজ</h4>
+          <p class="subtle-hint" style="margin-bottom:12px;">
+            এখান থেকে ছবি আপলোড বা ইমেজ লিংক সেভ করলে মেম্বাররা লগইন করার সাথে সাথেই ছবিটি পপআপ হিসেবে দেখতে পাবে।
+          </p>
+
+          <div class="input-group">
+            <label for="popupImageFile">গ্যালারি থেকে ছবি নির্বাচন করুন</label>
+            <input type="file" id="popupImageFile" accept="image/*" onchange="handlePopupImageFileSelect(event)">
+          </div>
+
+          <div class="or-divider"><span>অথবা</span></div>
+
+          <div class="input-group">
+            <label for="popupImageUrlInput">সরাসরি ইমেজ লিংক (URL)</label>
+            <input type="text" id="popupImageUrlInput" placeholder="https://example.com/image.jpg" oninput="handlePopupImageUrlInput()">
+          </div>
+
+          <div class="input-group">
+            <label for="popupImageCaptionInput">ছবির শিরোনাম / ক্যাপশন (ঐচ্ছিক)</label>
+            <input type="text" id="popupImageCaptionInput" placeholder="যেমন: জরুরি ঘোষণা / আজকের বিশেষ মেনু">
+          </div>
+
+          <div id="adminPopupPreviewWrap" class="popup-preview-wrap hidden">
+            <div class="mini-title">বর্তমান / নির্বাচিত ছবি প্রিভিউ:</div>
+            <img id="adminPopupPreviewImg" class="admin-popup-preview-img" src="" alt="Popup Preview">
+          </div>
+
+          <div class="popup-mgmt-actions">
+            <button type="button" class="btn-emerald" onclick="savePopupImage()">💾 ইমেজ সেভ করুন</button>
+            <button type="button" class="btn-tool" onclick="previewMemberPopupImage()">👁️ প্রিভিউ দেখুন</button>
+            <button type="button" class="btn-danger" id="removePopupImageBtn" onclick="removePopupImage()">🗑️ ইমেজ রিমুভ করুন</button>
+          </div>
+
+          <p id="popupImageStatus" class="status-note"></p>
+        </div>
+
+        <!-- Clear Month -->
+        <div class="admin-subcard danger-zone" id="monthClearSection">
+          <h4>🗑️ মাস ক্লিয়ার ও ব্যালেন্স ট্রান্সফার</h4>
+          <p class="danger-hint">
+            মাস ক্লিয়ার করলে চলতি মাসের সব হিসাব পুরোনো মাসের আর্কাইভে সংরক্ষিত থাকবে এবং সবার অবশিষ্ট ব্যালেন্স পরের মাসের Previous Balance হিসেবে যুক্ত হয়ে যাবে।
+          </p>
+          <button class="btn-danger" onclick="startClear()">মাসের হিসাব ক্লিয়ার করুন</button>
+          <div id="countdownBox"></div>
+          <button id="cancelClearBtn" class="btn-secondary" onclick="cancelClear()" style="display:none;">ক্যানসেল</button>
+        </div>
+      </div>
+
+      <!-- AliVai Payment History -->
+      <div class="mama-history-box glass-card" id="mamaHistoryCard">
+        <div class="card-header">
+          <h3>🍛 আলী ভাইয়ের পেমেন্ট হিসাব</h3>
+        </div>
+        <div id="AliVaiHistoryBox" class="mama-history-grid"></div>
+      </div>
+
+      <footer class="developer">
+        Developed By <span>Farhad</span>
+      </footer>
+
     </div>
-</div>
-
-
-<div class="admin-panel-tools" id="adminPanelTools" style="display:none;">
-<h3>📢 নোটিশ লিখুন</h3>
-<textarea id="noticeInput" placeholder="নোটিশ লিখুন"></textarea>
-<button class="saveNoticeBtn" onclick="saveNotice()">নোটিশ সেভ</button>
-
-<button
-  type="button"
-  class="saveNoticeBtn"
-  onclick="toggleAdminMealEditor()"
->
-  🍽️ Admin Meal Management
-</button>
-
-<div id="adminMealEditor" style="display:none; margin-top:15px; padding:15px; border-radius:12px; background:rgba(255,255,255,0.08);">
-
-  <h3>🍽️ Admin-এর মিল এন্ট্রি ও পরিবর্তন</h3>
-
-  <label>তারিখ নির্বাচন</label>
-  <input type="date" id="adminEditMealDate">
-
-  <label>সদস্য নির্বাচন</label>
-  <select id="adminEditMealMember">
-    <option value="">সদস্য নির্বাচন করুন</option>
-  </select>
-
-  <div class="meal-grid">
-
-    <div>
-      <label>🌅 সকাল (20৳)</label>
-      <select id="adminEditBreakfast">
-        <option value="0">0</option>
-        <option value="1">1</option>
-        <option value="2">2</option>
-        <option value="3">3</option>
-        <option value="4">4</option>
-      </select>
-    </div>
-
-    <div>
-      <label>☀️ দুপুর (50৳)</label>
-      <select id="adminEditLunch">
-        <option value="0">0</option>
-        <option value="1">1</option>
-        <option value="2">2</option>
-        <option value="3">3</option>
-        <option value="4">4</option>
-      </select>
-    </div>
-
-    <div>
-      <label>🌙 রাত (50৳)</label>
-      <select id="adminEditDinner">
-        <option value="0">0</option>
-        <option value="1">1</option>
-        <option value="2">2</option>
-        <option value="3">3</option>
-        <option value="4">4</option>
-      </select>
-    </div>
-
   </div>
 
-  <button type="button" onclick="saveAdminMeal()">
-    💾 মিল সংরক্ষণ / পরিবর্তন
-  </button>
+  <!-- ================= POPUPS & MODALS ================= -->
 
-  <p id="adminMealEditorStatus"></p>
-
-</div>
-   
-
-<button
-  onclick="toggleMemberManagement()"
-  class="saveNoticeBtn"
->
-    👥 Member Management
-</button>
-
-<div
-  id="memberManagementBox"
-  style="display:none; margin-top:15px;"
->
-
-  <input
-    type="text"
-    id="newMemberName"
-    placeholder="নতুন Member নাম"
-  >
-
-  <input
-    type="text"
-    id="newMemberPassword"
-    placeholder="Password"
-  >
-
-  <button onclick="addMember()">
-    ➕ Member Add
-  </button>
-
-  <div
-    id="memberManagementList"
-    style="margin-top:15px;"
-  ></div>
-
-</div>
-    
-
-<h3>🗑 মাস ক্লিয়ার</h3>
-<button class="dangerClearBtn" onclick="startClear()">মাসের হিসাব ক্লিয়ার</button>
-
-
-
-<button
-  class="saveNoticeBtn"
-  onclick="
-    const box = document.getElementById('monthlyArchiveBox');
-
-    if(box.style.display === 'none'){
-      box.style.display = 'block';
-      loadMonthlyArchives();
-    }else{
-      box.style.display = 'none';
-    }
-  "
->
-  📚 পুরোনো মাসের হিসাব
-</button>
-
-<div
-  id="monthlyArchiveBox"
-  style="
-    display:none;
-    margin-top:15px;
-  "
->
-
-  <h3>📚 Monthly Archive</h3>
-
-  <div id="monthlyArchiveList"></div>
-
-</div>
-
-<div id="countdownBox"></div>
-
-<button id="cancelClearBtn" class="cancelBtn" onclick="cancelClear()" style="display:none;">ক্যানসেল</button>
-</div>
-
-
-<div class="mama-history-box">
-<h3>🍛 আলী ভাইয়ের পেমেন্ট হিসাব</h3>
-<div id="AliVaiHistoryBox"></div>
-</div>
-
-<div class="developer">
-
-
-
-        Developed By <span>Farhad</span>
+  <!-- Notice Popup -->
+  <div id="noticePopup" class="modal-backdrop" style="display:none;" onclick="if(event.target===this) toggleNotice()">
+    <div class="popup-card glass-card">
+      <h3>📢 নোটিশ বোর্ড</h3>
+      <p id="noticeText" class="notice-body-text">কোনো নোটিশ নেই</p>
+      <button class="btn-emerald" onclick="toggleNotice()">বন্ধ করুন</button>
     </div>
+  </div>
 
-</div>
+  <!-- Next Day Meals Popup -->
+  <div id="nextMealPopup" class="modal-backdrop" style="display:none;" onclick="if(event.target===this) toggleNextMeals()">
+    <div class="popup-card glass-card next-meal-modal">
+      <h3>📅 আগামী দিনের মিল</h3>
+      <div id="nextMealList" class="next-meal-scroll"></div>
+      <button class="btn-emerald" onclick="toggleNextMeals()">বন্ধ করুন</button>
+    </div>
+  </div>
 
-<script src="firebase-config.js"></script>
-<script src="script.js"></script>
+  <!-- Admin Edit Meal Modal -->
+  <div id="editMealModal" class="modal-backdrop" style="display:none;" onclick="if(event.target===this) closeEditMealModal()">
+    <div class="popup-card glass-card">
+      <h3>✏️ মিল এডিট করুন</h3>
+      <p id="editMealMeta" class="subtle-hint" style="margin-bottom:14px;"></p>
+      <input type="hidden" id="editMealDocId">
+      <div class="meal-grid">
+        <div class="meal-select-box">
+          <label for="modalEditB">🌅 সকাল</label>
+          <input type="number" id="modalEditB" min="0" value="0">
+        </div>
+        <div class="meal-select-box">
+          <label for="modalEditL">☀️ দুপুর</label>
+          <input type="number" id="modalEditL" min="0" value="0">
+        </div>
+        <div class="meal-select-box">
+          <label for="modalEditD">🌙 রাত</label>
+          <input type="number" id="modalEditD" min="0" value="0">
+        </div>
+      </div>
+      <div class="modal-btn-row">
+        <button class="btn-secondary" onclick="closeEditMealModal()">বাতিল</button>
+        <button class="btn-primary" onclick="confirmEditMealModal()">আপডেট করুন</button>
+      </div>
+    </div>
+  </div>
 
-<script>
-if('serviceWorker' in navigator){
-navigator.serviceWorker.register('service-worker.js');
-}
-</script>
+  <!-- Member Login Image Popup Modal -->
+  <div id="memberImagePopupModal" class="modal-backdrop" style="display:none;" onclick="if(event.target===this) closeMemberImagePopup()">
+    <div class="popup-card glass-card image-popup-card">
+      <button class="popup-close-x" onclick="closeMemberImagePopup()" aria-label="বন্ধ করুন">✕</button>
+      <h3 id="memberPopupCaption" class="image-popup-title hidden"></h3>
+      <div class="image-popup-frame">
+        <img id="memberPopupImg" src="" alt="Announcement Popup Image">
+      </div>
+      <button class="btn-primary" onclick="closeMemberImagePopup()">বন্ধ করুন</button>
+    </div>
+  </div>
 
-<div id="mealFullscreenModal" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:#fff;z-index:99999;overflow:hidden;">
-<div style="padding:10px;background:white;margin:10px;">
-<button onclick="closeMealFullscreen()">✖ বন্ধ</button>
+  <!-- Full Screen Meal Sheet Modal -->
+  <div id="mealFullscreenModal" class="fullscreen-sheet-modal" style="display:none;">
+    <div class="fullscreen-toolbar">
+      <button class="fs-btn fs-close" onclick="closeMealFullscreen()">✖ বন্ধ</button>
+      <div class="fs-actions">
+        <button class="fs-btn fs-img" onclick="downloadMealSheetImage()">🖼️ ছবি সেভ</button>
+        <button class="fs-btn fs-print" onclick="printMealSheet()">📄 PDF / 🖨️ প্রিন্ট</button>
+      </div>
+    </div>
+    <div id="mealFullscreenContent" class="fullscreen-content"></div>
+  </div>
 
-<button onclick="printMealSheet()">📄 PDF/🖨️প্রিন্ট</button>
-    <div id="mealFullscreenContent" style="overflow:auto;height:90vh;width:100%;"></div>
+  <script src="firebase-config.js"></script>
+  <script src="script.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 
-</div>
-</div>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('service-worker.js').catch(() => {});
+    }
+  </script>
 </body>
 </html>
