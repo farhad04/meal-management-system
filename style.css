@@ -892,6 +892,7 @@ tbody tr:hover {
   font-weight: 700;
   color: #ffffff;
   width: auto;
+  white-space: nowrap;
 }
 
 .edit-btn { background: #2563eb; }
@@ -1533,4 +1534,48 @@ input[type="file"]::file-selector-button {
   .popup-mgmt-actions {
     grid-template-columns: 1fr;
   }
+}
+/* =========================================
+   PAYMENT DEDUCTION / MINUS AMOUNT STYLES
+========================================= */
+
+.label-with-action {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.label-with-action label {
+  margin-bottom: 0;
+}
+
+.minus-toggle-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  white-space: nowrap;
+}
+
+.minus-toggle-btn:hover {
+  background: rgba(239, 68, 68, 0.38);
+  color: #ffffff;
+}
+
+.status-badge.deducted {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+}
+
+.payment-note-sub {
+  display: block;
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
 }

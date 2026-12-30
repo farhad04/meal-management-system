@@ -36,6 +36,37 @@ let unsubMembers = null;
 // LOCAL DATE HELPERS (NO UTC SHIFT)
 // ==============================
 
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function normalizeNumberInput(val) {
+  const bn = "০১২৩৪৫৬৭৮৯";
+  return String(val ?? "")
+    .trim()
+    .replace(/[০-৯]/g, (d) => String(bn.indexOf(d)))
+    .replace(/−/g, "-");
+}
+
+function togglePaymentMinusSign() {
+  const input = document.getElementById("paymentAmount");
+  if (!input) return;
+  const raw = normalizeNumberInput(input.value);
+  if (raw === "") {
+    input.value = "-";
+  } else if (raw.startsWith("-")) {
+    input.value = raw.slice(1);
+  } else {
+    input.value = "-" + raw;
+  }
+  input.focus();
+}
+
 function formatLocalDate(dateObj) {
   const y = dateObj.getFullYear();
   const m = String(dateObj.getMonth() + 1).padStart(2, "0");
@@ -462,6 +493,17 @@ function initDashboardForUser() {
     tableTitle.innerText = isAdmin ? "All Member মিলের হিসাব" : "Your মিলের হিসাব";
   }
 
+  const paymentAmountInput = document.getElementById("paymentAmount");
+  const savePaymentBtn = document.getElementById("savePaymentBtn");
+  if (paymentAmountInput) {
+    paymentAmountInput.placeholder = isAdmin
+      ? "টাকার পরিমাণ (কাটতে মাইনাস দিন, যেমন: -50)"
+      : "টাকার পরিমাণ লিখুন";
+  }
+  if (savePaymentBtn) {
+    savePaymentBtn.innerText = isAdmin ? "জমা / চার্জ সংরক্ষণ করুন" : "টাকা জমা দিন";
+  }
+
   setupDefaultDates();
   populateMemberDropdowns(Object.keys(appState.members).sort((a, b) => a.localeCompare(b)));
 
@@ -689,7 +731,10 @@ function renderMemberBalanceBox() {
     openingEl.innerText = openingBalance;
     openingEl.parentElement.className = openingBalance < 0 ? "text-red" : "text-green";
   }
-  if (depEl) depEl.innerText = totalDeposit;
+  if (depEl) {
+    depEl.innerText = totalDeposit;
+    depEl.parentElement.className = totalDeposit < 0 ? "text-red" : "text-green";
+  }
   if (costEl) costEl.innerText = usedCost;
   if (balEl) {
     balEl.innerText = currentBalance;
@@ -699,20 +744,39 @@ function renderMemberBalanceBox() {
   const listWrap = document.getElementById("memberDepositHistoryList");
   if (listWrap) {
     if (myPayments.length === 0) {
-      listWrap.innerHTML = `<div class="subtle-hint">এই মাসে কোনো টাকা জমা দেওয়া হয়নি</div>`;
+      listWrap.innerHTML = `<div class="subtle-hint">এই মাসে কোনো টাকা জমা বা চার্জ এন্ট্রি নেই</div>`;
     } else {
       listWrap.innerHTML = myPayments
-        .slice(0, 6)
-        .map(
-          (p) => `
-          <div class="mini-deposit-item">
-            <span>📅 ${p.date || "-"} — <strong>৳ ${p.amount || 0}</strong></span>
-            <span class="status-badge ${p.status === "accepted" ? "accepted" : "pending"}">
-              ${p.status === "accepted" ? "গ্রহণ হয়েছে" : "অপেক্ষমাণ"}
-            </span>
-          </div>
-        `
-        )
+        .slice(0, 8)
+        .map((p) => {
+          const amt = Number(p.amount || 0);
+          const isCharge = amt < 0;
+          const noteHtml = p.note
+            ? `<span class="payment-note-sub">📝 ${escapeHtml(p.note)}</span>`
+            : "";
+          const badgeClass = isCharge
+            ? "deducted"
+            : p.status === "accepted"
+              ? "accepted"
+              : "pending";
+          const badgeText = isCharge
+            ? "চার্জ কর্তন"
+            : p.status === "accepted"
+              ? "গ্রহণ হয়েছে"
+              : "অপেক্ষমাণ";
+
+          return `
+            <div class="mini-deposit-item">
+              <div>
+                <span>📅 ${p.date || "-"} — <strong class="${isCharge ? "text-red" : ""}">${isCharge ? "-৳ " + Math.abs(amt) : "৳ " + amt}</strong></span>
+                ${noteHtml}
+              </div>
+              <span class="status-badge ${badgeClass}">
+                ${badgeText}
+              </span>
+            </div>
+          `;
+        })
         .join("");
     }
   }
@@ -793,28 +857,56 @@ function renderDepositRequests() {
   }
 
   table.innerHTML = appState.payments
-    .map(
-      (item) => `
-      <tr>
-        <td><strong>${item.user || "-"}</strong></td>
-        <td>${item.date || "-"}</td>
-        <td><strong>৳ ${Number(item.amount || 0)}</strong></td>
-        <td>
-          <span class="status-badge ${item.status === "accepted" ? "accepted" : "pending"}">
-            ${item.status}
-          </span>
-        </td>
-        <td>
-          ${item.status !== "accepted"
-            ? `<div class="table-action-group">
-                 <button onclick="acceptDeposit('${item.id}')" class="accept-btn">গ্রহণ</button>
-                 <button onclick="declineDeposit('${item.id}')" class="decline-btn">বাতিল</button>
-               </div>`
-            : `<span class="text-green">✓ Done</span>`}
-        </td>
-      </tr>
-    `
-    )
+    .map((item) => {
+      const amt = Number(item.amount || 0);
+      const isCharge = amt < 0;
+      const adminTag = item.addedBy === "Admin"
+        ? `<span class="payment-note-sub">⚡ অ্যাডমিন এন্ট্রি</span>`
+        : "";
+      const noteHtml =
+        adminTag +
+        (item.note
+          ? `<span class="payment-note-sub">📝 ${escapeHtml(item.note)}</span>`
+          : "");
+      const badgeClass =
+        isCharge && item.status === "accepted"
+          ? "deducted"
+          : item.status === "accepted"
+            ? "accepted"
+            : "pending";
+      const statusLabel =
+        isCharge && item.status === "accepted" ? "চার্জ কর্তন" : item.status;
+
+      return `
+        <tr>
+          <td>
+            <strong>${item.user || "-"}</strong>
+            ${noteHtml}
+          </td>
+          <td>${item.date || "-"}</td>
+          <td>
+            <strong class="${isCharge ? "text-red" : ""}">
+              ${isCharge ? "-৳ " + Math.abs(amt) : "৳ " + amt}
+            </strong>
+          </td>
+          <td>
+            <span class="status-badge ${badgeClass}">
+              ${statusLabel}
+            </span>
+          </td>
+          <td>
+            ${item.status !== "accepted"
+              ? `<div class="table-action-group">
+                   <button onclick="acceptDeposit('${item.id}')" class="accept-btn">গ্রহণ</button>
+                   <button onclick="declineDeposit('${item.id}')" class="decline-btn">বাতিল</button>
+                 </div>`
+              : `<div class="table-action-group" style="align-items:center;">
+                   <button onclick="deletePaymentRecord('${item.id}')" class="delete-btn" title="এই রেকর্ড ডিলিট করুন">🗑️ ডিলিট</button>
+                 </div>`}
+          </td>
+        </tr>
+      `;
+    })
     .join("");
 }
 
@@ -876,8 +968,8 @@ function renderFinancialSummary() {
             <span>৳ ${opening}</span>
           </div>
           <div class="member-stat-line">
-            <span>Deposit</span>
-            <span class="text-green">৳ ${deposit}</span>
+            <span>Deposit (Net)</span>
+            <span class="${deposit < 0 ? "text-red" : "text-green"}">৳ ${deposit}</span>
           </div>
           <div class="member-stat-line">
             <span>Meal Cost</span>
@@ -1054,10 +1146,19 @@ function logout() {
 
 async function savePayment() {
   const paymentDate = document.getElementById("paymentDate").value;
-  const paymentAmount = parseInt(document.getElementById("paymentAmount").value, 10);
+  const rawAmount = normalizeNumberInput(document.getElementById("paymentAmount").value);
+  const paymentAmount = Number(rawAmount);
+  const noteEl = document.getElementById("paymentNote");
+  const paymentNote = noteEl ? noteEl.value.trim() : "";
 
-  if (paymentDate === "" || !paymentAmount || paymentAmount <= 0) {
+  if (paymentDate === "" || rawAmount === "" || !Number.isFinite(paymentAmount) || paymentAmount === 0) {
     alert("সঠিকভাবে তারিখ ও টাকার পরিমাণ দিন!");
+    return;
+  }
+
+  // শুধু Admin মাইনাস সংখ্যা (চার্জ কর্তন) দিতে পারবে
+  if (currentUser !== "Admin" && paymentAmount < 0) {
+    alert("শুধুমাত্র অ্যাডমিন মাইনাস টাকা (চার্জ কর্তন) এন্ট্রি দিতে পারবেন!");
     return;
   }
 
@@ -1071,16 +1172,56 @@ async function savePayment() {
     return;
   }
 
-  await db.collection("payments").add({
+  const isAdminEntry = currentUser === "Admin";
+  const isChargeDeduction = isAdminEntry && paymentAmount < 0;
+
+  // অ্যাডমিন প্যানেল থেকে টাকা (জমা বা চার্জ) এন্ট্রি করলে সাথে সাথে accepted হয়ে যাবে
+  // শুধু মেম্বাররা টাকা জমা দিলে pending হিসেবে Member Deposit Requests-এ রিকোয়েস্ট যাবে
+  const paymentPayload = {
     user: selectedMember,
     date: paymentDate,
     amount: paymentAmount,
-    status: "pending",
+    status: isAdminEntry ? "accepted" : "pending",
+    type: isChargeDeduction ? "charge" : "deposit",
+    addedBy: isAdminEntry ? "Admin" : currentUser,
     createdAt: Date.now()
-  });
+  };
+
+  if (paymentNote) {
+    paymentPayload.note = paymentNote;
+  }
+
+  await db.collection("payments").add(paymentPayload);
 
   document.getElementById("paymentAmount").value = "";
-  alert("✅ Payment Saved!");
+  if (noteEl) noteEl.value = "";
+
+  if (isChargeDeduction) {
+    alert(`✅ ${selectedMember}-এর ব্যালেন্স থেকে ৳ ${Math.abs(paymentAmount)} চার্জ কেটে নেওয়া হয়েছে!`);
+  } else if (isAdminEntry) {
+    alert(`✅ ${selectedMember}-এর অ্যাকাউন্টে ৳ ${paymentAmount} সরাসরি জমা (Accepted) হয়েছে!`);
+  } else {
+    alert("✅ টাকা জমার রিকোয়েস্ট পাঠানো হয়েছে! অ্যাডমিন গ্রহণ করলে ব্যালেন্সে যোগ হবে।");
+  }
+}
+
+async function deletePaymentRecord(id) {
+  if (currentUser !== "Admin") return;
+
+  const rec = appState.payments.find((p) => p.id === id);
+  const detailsText = rec
+    ? `${rec.user}-এর ${Number(rec.amount) < 0 ? "-৳ " + Math.abs(Number(rec.amount)) : "৳ " + Number(rec.amount)} (${rec.date || ""})`
+    : "এই পেমেন্ট রেকর্ডটি";
+
+  const ok = confirm(
+    `আপনি কি নিশ্চিতভাবে ${detailsText} ডিলিট করবেন?
+
+ডিলিট করলে ওই ইউজারের ব্যালেন্স স্বয়ংক্রিয়ভাবে আপডেট হয়ে যাবে।`
+  );
+  if (!ok) return;
+
+  await db.collection("payments").doc(id).delete();
+  alert("🗑️ রেকর্ড সফলভাবে ডিলিট হয়েছে এবং ব্যালেন্স আপডেট হয়েছে!");
 }
 
 async function acceptDeposit(id) {
