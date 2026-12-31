@@ -211,6 +211,8 @@
             <span class="month-chip" id="runningMonthBadge">চলতি মাস</span>
           </div>
 
+          <div id="monthTransitionBanner" class="month-transition-banner hidden"></div>
+
           <div class="date-row">
             <div class="input-group">
               <label for="fromDate">শুরু তারিখ</label>
@@ -601,13 +603,16 @@
           <p id="popupImageStatus" class="status-note"></p>
         </div>
 
-        <!-- Clear Month -->
+        <!-- Clear Month & Auto-Clear Schedule -->
         <div class="admin-subcard danger-zone" id="monthClearSection">
-          <h4>🗑️ মাস ক্লিয়ার ও ব্যালেন্স ট্রান্সফার</h4>
+          <h4>🗑️ মাস ক্লিয়ার ও অটো-রিসেট শিডিউল</h4>
+          <div id="autoClearStatusBox" class="auto-clear-status-box">
+            🤖 অটো-ক্লিয়ার চালু আছে: প্রতি মাসের শেষ দিন রাত ৮:০০ টায় অটোমেটিক হিসাব ক্লিয়ার হয়ে সবার অবশিষ্ট ব্যালেন্স পরের মাসের পূর্বের ব্যালেন্সে যোগ হবে এবং রাত ৯:০০ টা থেকে নতুন মাসের মিল দেওয়া যাবে।
+          </div>
           <p class="danger-hint">
-            মাস ক্লিয়ার করলে চলতি মাসের সব হিসাব পুরোনো মাসের আর্কাইভে সংরক্ষিত থাকবে এবং সবার অবশিষ্ট ব্যালেন্স পরের মাসের Previous Balance হিসেবে যুক্ত হয়ে যাবে।
+            জরুরি প্রয়োজনে নিচের বাটন থেকে ম্যানুয়ালিও মাস ক্লিয়ার করতে পারবেন। ক্লিয়ার করলে সব হিসাব পুরোনো মাসের আর্কাইভে সংরক্ষিত থাকবে এবং সবার অবশিষ্ট ব্যালেন্স পরের মাসের Previous Balance হয়ে যাবে।
           </p>
-          <button class="btn-danger" onclick="startClear()">মাসের হিসাব ক্লিয়ার করুন</button>
+          <button class="btn-danger" onclick="startClear()">ম্যানুয়ালি মাসের হিসাব ক্লিয়ার করুন</button>
           <div id="countdownBox"></div>
           <button id="cancelClearBtn" class="btn-secondary" onclick="cancelClear()" style="display:none;">ক্যানসেল</button>
         </div>

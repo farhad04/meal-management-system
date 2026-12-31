@@ -15,22 +15,32 @@ const defaultMembers = {
   Jahid: "1234"
 };
 
+// অটো-ক্লিয়ার শুরু হওয়ার প্রথম মাস (জানুয়ারি ২০২৭ থেকে প্রতি মাসের শেষ দিন রাত ৮টায়)
+const AUTO_CLEAR_START_MONTH = "2027-01";
+const AUTO_CLEAR_HOUR = 20;      // রাত ৮:০০ টা (মাস ক্লিয়ার)
+const NEW_MONTH_OPEN_HOUR = 21;  // রাত ৯:০০ টা (নতুন মাসের মিল শুরু)
+
 let currentUser = "";
 let clearIntervalId = null;
 let noticeIntervalId = null;
+let scheduleIntervalId = null;
+let lastSchedulePhase = "";
+let isAutoClearRunningLocally = false;
 
 // Real-time Firestore state cache (prevents race conditions & wrong balances)
 const appState = {
   members: {},      // { name: { name, password, openingBalance, openingBalanceMonth, ... } }
   meals: [],        // [{ id, user, date, breakfast, lunch, dinner, totalMeal, totalCost, ... }]
   payments: [],     // [{ id, user, date, amount, status }]
-  mamaPayments: []  // [{ id, date, amount }]
+  mamaPayments: [], // [{ id, date, amount }]
+  autoClear: null   // { lastClearedMonth, status, completedAt, triggeredBy }
 };
 
 let unsubMeals = null;
 let unsubPayments = null;
 let unsubMamaPayments = null;
 let unsubMembers = null;
+let unsubAutoClear = null;
 
 // ==============================
 // LOCAL DATE HELPERS (NO UTC SHIFT)
@@ -78,26 +88,77 @@ function getTodayStr() {
   return formatLocalDate(new Date());
 }
 
-function getCurrentMonthKey() {
-  const now = new Date();
+function getCurrentMonthKey(now = new Date()) {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, "0");
   return `${y}-${m}`;
 }
 
-function getLastDayOfCurrentMonthStr() {
-  const now = new Date();
-  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+function getAdjacentMonthKey(monthKey, offsetMonths) {
+  const [y, m] = monthKey.split("-").map(Number);
+  const d = new Date(y, m - 1 + offsetMonths, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function getFirstDayOfMonthStr(monthKey) {
+  return `${monthKey}-01`;
+}
+
+function getLastDayOfMonthStr(monthKey) {
+  const [y, m] = monthKey.split("-").map(Number);
+  const lastDay = new Date(y, m, 0);
   return formatLocalDate(lastDay);
+}
+
+function getLastDayOfCurrentMonthStr(now = new Date()) {
+  return getLastDayOfMonthStr(getCurrentMonthKey(now));
 }
 
 function getLocalMealDate() {
   return getTodayStr();
 }
 
+function getMonthScheduleState(now = new Date()) {
+  const currentMonthKey = getCurrentMonthKey(now);
+  const nextMonthKey = getAdjacentMonthKey(currentMonthKey, 1);
+  const prevMonthKey = getAdjacentMonthKey(currentMonthKey, -1);
+  const lastDayNum = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const isLastDay = now.getDate() === lastDayNum;
+  const hour = now.getHours();
+
+  let phase = "normal";
+  if (isLastDay) {
+    if (hour >= NEW_MONTH_OPEN_HOUR) {
+      phase = "nextMonthOpen";     // রাত ৯:০০ টা থেকে নতুন মাসের মিল দেওয়া যাবে
+    } else if (hour >= AUTO_CLEAR_HOUR) {
+      phase = "postClearWait";     // রাত ৮:০০ - ৮:৫৯: মাস ক্লিয়ার সম্পন্ন, ৯টার অপেক্ষা
+    } else {
+      phase = "lastDayBefore8PM";  // মাসের শেষ দিন রাত ৮টার আগে
+    }
+  }
+
+  const allowedMaxMonthKey =
+    phase === "nextMonthOpen" ? nextMonthKey : currentMonthKey;
+
+  const displayMonthKey =
+    isLastDay && hour >= AUTO_CLEAR_HOUR ? nextMonthKey : currentMonthKey;
+
+  return {
+    currentMonthKey,
+    nextMonthKey,
+    prevMonthKey,
+    isLastDay,
+    hour,
+    phase,
+    allowedMaxMonthKey,
+    displayMonthKey
+  };
+}
+
 function isFutureMonthDate(dateStr) {
   if (!dateStr || typeof dateStr !== "string") return false;
-  return dateStr.slice(0, 7) > getCurrentMonthKey();
+  const schedule = getMonthScheduleState();
+  return dateStr.slice(0, 7) > schedule.allowedMaxMonthKey;
 }
 
 function getAdminTargetDate() {
@@ -279,9 +340,14 @@ function renderMemberManagementList() {
           👤 <strong>${name}</strong>
           <div class="subtle-hint">পূর্বের ব্যালেন্স: ৳ ${opening}</div>
         </div>
-        <button onclick="deleteMember('${name}')" class="delete-btn">
-          🗑 Delete
-        </button>
+        <div class="table-action-group">
+          <button onclick="editMemberOpeningBalance('${name}')" class="edit-btn">
+            ✏️ ব্যালেন্স
+          </button>
+          <button onclick="deleteMember('${name}')" class="delete-btn">
+            🗑 Delete
+          </button>
+        </div>
       </div>
     `;
   });
@@ -343,6 +409,36 @@ async function deleteMember(id) {
   await loadMembers();
 }
 
+async function editMemberOpeningBalance(id) {
+  if (currentUser !== "Admin") {
+    alert("শুধু Admin পূর্বের ব্যালেন্স পরিবর্তন করতে পারবে!");
+    return;
+  }
+
+  const currentOpening = Number(appState.members[id]?.openingBalance || 0);
+  const input = prompt(
+    `${id}-এর পূর্বের ব্যালেন্স (Previous Balance) লিখুন (মাইনাস হলে - দিন):`,
+    String(currentOpening)
+  );
+  if (input === null) return;
+
+  const parsed = Number(normalizeNumberInput(input));
+  if (!Number.isFinite(parsed)) {
+    alert("সঠিক সংখ্যা লিখুন!");
+    return;
+  }
+
+  await db.collection("members").doc(id).set(
+    {
+      name: id,
+      openingBalance: parsed
+    },
+    { merge: true }
+  );
+
+  alert(`✅ ${id}-এর পূর্বের ব্যালেন্স ৳ ${parsed} সেভ হয়েছে!`);
+}
+
 function toggleMemberManagement() {
   const box = document.getElementById("memberManagementBox");
   if (!box) return;
@@ -359,18 +455,29 @@ function toggleMemberManagement() {
 // INITIALIZATION & LOGIN
 // ==============================
 
-function setupDefaultDates() {
-  const todayStr = getTodayStr();
-  const currentMonthKey = getCurrentMonthKey();
-  const maxMonthDate = getLastDayOfCurrentMonthStr();
+function setupDefaultDates(forceUpdateMealDates = true) {
+  const now = new Date();
+  const todayStr = formatLocalDate(now);
+  const schedule = getMonthScheduleState(now);
+  const maxMonthDate = getLastDayOfMonthStr(schedule.allowedMaxMonthKey);
 
-  const tomorrowObj = new Date();
+  const tomorrowObj = new Date(now);
   tomorrowObj.setDate(tomorrowObj.getDate() + 1);
   const tomorrowStr = formatLocalDate(tomorrowObj);
 
-  // যদি আগামীকাল পরের মাসে পড়ে, তবে চলতি মাসের শেষ দিন (আজ) ডিফল্ট থাকবে
-  const defaultMealDate =
-    tomorrowStr.slice(0, 7) === currentMonthKey ? tomorrowStr : todayStr;
+  let defaultMealDate = todayStr;
+  let minMealDate = "";
+
+  if (schedule.phase === "nextMonthOpen") {
+    // মাসের শেষ দিন রাত ৯টা থেকে নতুন মাসের ১ তারিখ ডিফল্ট ও মিনিমাম হবে
+    defaultMealDate = getFirstDayOfMonthStr(schedule.nextMonthKey);
+    minMealDate = defaultMealDate;
+  } else {
+    // সাধারণ দিনে আগামীকাল একই মাসে পড়লে আগামীকাল, নইলে আজ
+    defaultMealDate =
+      tomorrowStr.slice(0, 7) === schedule.currentMonthKey ? tomorrowStr : todayStr;
+    minMealDate = currentUser !== "Admin" ? todayStr : "";
+  }
 
   const fromDateEl = document.getElementById("fromDate");
   const toDateEl = document.getElementById("toDate");
@@ -380,32 +487,99 @@ function setupDefaultDates() {
   const monthBadge = document.getElementById("runningMonthBadge");
 
   if (monthBadge) {
-    monthBadge.innerText = "📅 " + currentMonthKey;
+    if (schedule.phase === "nextMonthOpen") {
+      monthBadge.innerText = "✨ নতুন মাস: " + schedule.nextMonthKey;
+    } else if (schedule.phase === "postClearWait") {
+      monthBadge.innerText = "⏳ রাত ৯টায় খুলবে";
+    } else {
+      monthBadge.innerText = "📅 " + schedule.currentMonthKey;
+    }
   }
 
   if (fromDateEl) {
-    fromDateEl.value = defaultMealDate;
     fromDateEl.max = maxMonthDate;
+    if (minMealDate) fromDateEl.min = minMealDate;
+    else fromDateEl.removeAttribute("min");
+    if (forceUpdateMealDates || !fromDateEl.value) {
+      fromDateEl.value = defaultMealDate;
+    }
   }
+
   if (toDateEl) {
-    toDateEl.value = defaultMealDate;
     toDateEl.max = maxMonthDate;
+    if (minMealDate) toDateEl.min = minMealDate;
+    else toDateEl.removeAttribute("min");
+    if (forceUpdateMealDates || !toDateEl.value) {
+      toDateEl.value = defaultMealDate;
+    }
   }
+
   if (adminDateEl) {
-    adminDateEl.value = todayStr;
     adminDateEl.max = maxMonthDate;
+    if (forceUpdateMealDates || !adminDateEl.value) {
+      adminDateEl.value =
+        schedule.phase === "nextMonthOpen"
+          ? getFirstDayOfMonthStr(schedule.nextMonthKey)
+          : todayStr;
+    }
   }
+
   if (paymentDateEl && !paymentDateEl.value) {
     paymentDateEl.value = todayStr;
   }
   if (aliVaiDateEl && !aliVaiDateEl.value) {
     aliVaiDateEl.value = todayStr;
   }
+
+  lastSchedulePhase = schedule.phase;
+  updateMonthTransitionUI();
+}
+
+function updateMonthTransitionUI() {
+  const schedule = getMonthScheduleState();
+  const banner = document.getElementById("monthTransitionBanner");
+  const statusBox = document.getElementById("autoClearStatusBox");
+  const lastCleared = appState.autoClear?.lastClearedMonth || "";
+
+  if (banner) {
+    banner.classList.remove("hidden", "info", "waiting", "ready");
+
+    if (schedule.phase === "lastDayBefore8PM") {
+      banner.classList.add("info");
+      banner.innerText =
+        "🔔 আজ মাসের শেষ দিন — রাত ৮:০০ টায় অটোমেটিক মাস ক্লিয়ার হবে এবং রাত ৯:০০ টা থেকে নতুন মাসের মিল দেওয়া যাবে।";
+    } else if (schedule.phase === "postClearWait") {
+      banner.classList.add("waiting");
+      banner.innerText =
+        "⏳ মাসের হিসাব অটোমেটিক ক্লিয়ার হয়েছে! রাত ৯:০০ টা থেকে নতুন মাসের (" +
+        schedule.nextMonthKey +
+        ") মিল এন্ট্রি শুরু হবে।";
+    } else if (schedule.phase === "nextMonthOpen") {
+      banner.classList.add("ready");
+      banner.innerText =
+        "🎉 নতুন মাস (" +
+        schedule.nextMonthKey +
+        ") চালু হয়েছে! এখন থেকে নতুন মাসের মিল দিতে পারবেন।";
+    } else {
+      banner.classList.add("hidden");
+      banner.innerText = "";
+    }
+  }
+
+  if (statusBox) {
+    const lastClearedText = lastCleared
+      ? `<br><strong>সর্বশেষ ক্লিয়ারকৃত মাস:</strong> ${lastCleared}`
+      : "";
+    statusBox.innerHTML =
+      `🤖 <strong>অটো-ক্লিয়ার চালু আছে:</strong> প্রতি মাসের শেষ দিন <strong>রাত ৮:০০ টায়</strong> অটোমেটিক হিসাব ক্লিয়ার হয়ে সবার অবশিষ্ট ব্যালেন্স পরের মাসের Previous Balance-এ যোগ হবে এবং <strong>রাত ৯:০০ টা</strong> থেকে মেম্বাররা নতুন মাসের মিল দিতে পারবে।${lastClearedText}`;
+  }
 }
 
 window.onload = async function () {
   await loadMembers();
-  setupDefaultDates();
+  setupDefaultDates(true);
+  // মাসের শেষ দিন রাত ৮টার পর কেউ ওয়েবসাইটে ঢুকলেই অটো-ক্লিয়ার চেক করবে
+  await checkAndRunAutoMonthClear();
 
   const savedUser = localStorage.getItem("loggedUser");
   if (savedUser) {
@@ -517,6 +691,19 @@ function initDashboardForUser() {
     loadNotice();
   }, 5000);
 
+  // অটো-ক্লিয়ার ও রাত ৯টায় নতুন মাস খোলার রিয়েলটাইম ঘড়ি চেক (প্রতি ৩০ সেকেন্ডে)
+  checkAndRunAutoMonthClear();
+  if (scheduleIntervalId) clearInterval(scheduleIntervalId);
+  scheduleIntervalId = setInterval(() => {
+    const sch = getMonthScheduleState();
+    if (sch.phase !== lastSchedulePhase) {
+      setupDefaultDates(true);
+    } else {
+      updateMonthTransitionUI();
+    }
+    checkAndRunAutoMonthClear();
+  }, 30000);
+
   // Safe FCM Notification setup after login
   enableNotification();
 
@@ -533,6 +720,13 @@ function startRealtimeListeners() {
   if (unsubMeals) unsubMeals();
   if (unsubPayments) unsubPayments();
   if (unsubMamaPayments) unsubMamaPayments();
+  if (unsubAutoClear) unsubAutoClear();
+
+  // 0. Auto-clear state listener
+  unsubAutoClear = db.collection("system").doc("autoClearState").onSnapshot((doc) => {
+    appState.autoClear = doc.exists ? doc.data() : null;
+    updateMonthTransitionUI();
+  });
 
   // 1. Members listener (keeps openingBalance always live)
   unsubMembers = db.collection("members").onSnapshot((snap) => {
@@ -1003,9 +1197,44 @@ async function saveMeal() {
     return;
   }
 
-  // নতুন নিয়ম: চলতি মাস থেকে আগামী মাসের মিল দেওয়া যাবে না
-  if (isFutureMonthDate(fromDate) || isFutureMonthDate(toDate)) {
-    alert("চলতি মাস থেকে আগামী মাসের মিল দেওয়া যাবে না!");
+  const schedule = getMonthScheduleState();
+
+  // রাত ৮টার পর মাসের শেষ দিন হলে আগে অটো-ক্লিয়ার সম্পন্ন আছে কি না নিশ্চিত করা
+  if (schedule.isLastDay && schedule.hour >= AUTO_CLEAR_HOUR) {
+    await checkAndRunAutoMonthClear();
+  }
+
+  // মাসের শেষ দিন রাত ৮:০০ - ৮:৫৯ এর মধ্যে নতুন মাসের মিল ব্লক (রাত ৯টায় খুলবে)
+  if (schedule.phase === "postClearWait") {
+    alert("⏳ মাসের হিসাব ক্লিয়ার হয়েছে! নতুন মাসের মিল আজ রাত ৯:০০ টা থেকে দেওয়া যাবে।");
+    return;
+  }
+
+  const fromMonth = fromDate.slice(0, 7);
+  const toMonth = toDate.slice(0, 7);
+  const lastClearedMonth = appState.autoClear?.lastClearedMonth || "";
+
+  // ইতিমধ্যেই ক্লিয়ার হয়ে যাওয়া মাসে মেম্বাররা নতুন করে মিল দিতে পারবে না
+  if (
+    currentUser !== "Admin" &&
+    lastClearedMonth &&
+    (fromMonth <= lastClearedMonth || toMonth <= lastClearedMonth)
+  ) {
+    alert("এই মাসের হিসাব ইতিমধ্যেই ক্লিয়ার হয়ে গেছে! নতুন মাসের তারিখ নির্বাচন করুন।");
+    return;
+  }
+
+  // চলতি মাস থেকে আগামী মাসের মিল বন্ধ (শুধু মাসের শেষ দিন রাত ৯টা থেকে আগামী মাস খোলা)
+  if (fromMonth > schedule.allowedMaxMonthKey || toMonth > schedule.allowedMaxMonthKey) {
+    if (
+      schedule.isLastDay &&
+      schedule.hour < NEW_MONTH_OPEN_HOUR &&
+      (fromMonth === schedule.nextMonthKey || toMonth === schedule.nextMonthKey)
+    ) {
+      alert("নতুন মাসের মিল আজ রাত ৯:০০ টা থেকে দেওয়া যাবে!");
+    } else {
+      alert("চলতি মাস থেকে আগামী মাসের মিল দেওয়া যাবে না! মাসের শেষ দিন রাত ৯টা থেকে নতুন মাসের মিল দিতে পারবেন।");
+    }
     return;
   }
 
@@ -1037,7 +1266,7 @@ async function saveMeal() {
 
     // আগামী মাসের তারিখ চেক
     if (isFutureMonthDate(date)) {
-      alert("চলতি মাস থেকে আগামী মাসের মিল দেওয়া যাবে না!");
+      alert("চলতি মাস থেকে আগামী মাসের মিল দেওয়া যাবে না! মাসের শেষ দিন রাত ৯টা থেকে নতুন মাসের মিল দিতে পারবেন।");
       return;
     }
 
@@ -1398,6 +1627,16 @@ function startClear() {
     return;
   }
 
+  // পেন্ডিং ডিপোজিট রিকোয়েস্ট থাকলে আগেই জানিয়ে দেওয়া
+  const pendingCount = appState.payments.filter((p) => p.status !== "accepted").length;
+  if (pendingCount > 0) {
+    const proceedWithPending = confirm(
+      `⚠️ এখনো ${pendingCount}টি মেম্বার ডিপোজিট রিকোয়েস্ট Pending আছে!\n\n` +
+      `Pending টাকাগুলো ব্যালেন্সে যোগ হবে না। আগে সেগুলো গ্রহণ করতে চাইলে Cancel চাপুন, আর বাদ দিয়েই ক্লিয়ার করতে চাইলে OK চাপুন।`
+    );
+    if (!proceedWithPending) return;
+  }
+
   if (clearIntervalId) clearInterval(clearIntervalId);
 
   let time = 10;
@@ -1416,15 +1655,34 @@ function startClear() {
       clearIntervalId = null;
       if (cancelBtn) cancelBtn.style.display = "none";
 
-      const targetMonth = detectActiveMonthToClear();
+      const suggestedMonth = detectActiveMonthToClear();
+      const chosenMonth = prompt(
+        `কোন মাসের নামে হিসাব Archive করে ক্লিয়ার করবেন? (ফরম্যাট: YYYY-MM)\n\n` +
+        `• বর্তমান ড্যাশবোর্ডে আছে: ${appState.meals.length}টি মিল, ${appState.payments.length}টি জমা/চার্জ, ${appState.mamaPayments.length}টি আলী ভাই পেমেন্ট\n` +
+        `• সব হিসাব ক্লিয়ার হয়ে সবার অবশিষ্ট টাকা Previous Balance-এ চলে যাবে।`,
+        suggestedMonth
+      );
+
+      if (chosenMonth === null) {
+        if (box) box.innerText = "মাস ক্লিয়ার বাতিল হয়েছে";
+        return;
+      }
+
+      const monthKey = chosenMonth.trim();
+      if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+        alert("মাসের ফরম্যাট সঠিক নয়! যেমন: 2026-12 এভাবে লিখুন।");
+        if (box) box.innerText = "ভুল ফরম্যাটের কারণে ক্লিয়ার বাতিল হয়েছে";
+        return;
+      }
+
       const finalConfirm = confirm(
-        `আপনি কি সত্যিই ${targetMonth} মাসের হিসাব ক্লিয়ার করবেন?\n\n` +
-        `• এই মাসের সব হিসাব পুরোনো মাসের আর্কাইভে থেকে যাবে।\n` +
-        `• প্রত্যেকের অবশিষ্ট ব্যালেন্স পরের মাসের Previous Balance হিসেবে যোগ হয়ে থাকবে।`
+        `আপনি কি নিশ্চিতভাবে ${monthKey} মাসের হিসাব ক্লিয়ার করবেন?\n\n` +
+        `• আলী ভাইকে দেওয়া সব টাকা ও মেম্বারদের সব জমা ক্লিয়ার হয়ে ${monthKey} আর্কাইভে সংরক্ষিত থাকবে।\n` +
+        `• প্রত্যেকের অবশিষ্ট টাকা (পূর্বের ব্যালেন্স + জমা - মিল খরচ) নতুন মাসের Previous Balance হিসেবে সেভ হয়ে যাবে।`
       );
 
       if (finalConfirm) {
-        clearAllMonthlyData(targetMonth);
+        clearAllMonthlyData(monthKey);
       } else if (box) {
         box.innerText = "মাস ক্লিয়ার বাতিল হয়েছে";
       }
@@ -1443,98 +1701,166 @@ function cancelClear() {
   if (cancelBtn) cancelBtn.style.display = "none";
 }
 
-function detectActiveMonthToClear() {
-  const currentMonth = getCurrentMonthKey();
-  const hasCurrentMonthData =
-    appState.meals.some((x) => String(x.date || "").startsWith(currentMonth)) ||
-    appState.payments.some((x) => String(x.date || "").startsWith(currentMonth)) ||
-    appState.mamaPayments.some((x) => String(x.date || "").startsWith(currentMonth));
-
-  if (hasCurrentMonthData) {
-    return currentMonth;
+function extractMonthKeyFromDate(dateStr) {
+  if (!dateStr || typeof dateStr !== "string") return "";
+  const clean = dateStr.trim();
+  // YYYY-MM-DD
+  if (/^\d{4}-\d{2}/.test(clean)) {
+    return clean.slice(0, 7);
   }
-
-  // যদি মাসের ১ তারিখে আগের মাস ক্লিয়ার করা হয়, তবে বিদ্যমান ডেটার সর্বশেষ মাস নেবে
-  const monthsFound = new Set();
-  [...appState.meals, ...appState.payments, ...appState.mamaPayments].forEach((x) => {
-    if (x.date && typeof x.date === "string" && x.date.length >= 7) {
-      monthsFound.add(x.date.slice(0, 7));
-    }
-  });
-
-  if (monthsFound.size > 0) {
-    return Array.from(monthsFound).sort().reverse()[0];
+  // DD-MM-YYYY বা DD/MM/YYYY
+  const dmy = clean.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2]}`;
   }
-
-  return currentMonth;
+  return "";
 }
 
-async function clearAllMonthlyData(monthKeyParam) {
-  if (currentUser !== "Admin") {
+function detectActiveMonthToClear() {
+  // যে মাসে সবচেয়ে বেশি লাইভ মিল আছে সেটাই মূল মাস (নতুন মাসের ১ তারিখেও সঠিকভাবে আগের মাস ধরবে)
+  const countByMonth = (items) => {
+    const counts = {};
+    items.forEach((x) => {
+      const mk = extractMonthKeyFromDate(x.date);
+      if (mk) counts[mk] = (counts[mk] || 0) + 1;
+    });
+    return counts;
+  };
+
+  let counts = countByMonth(appState.meals);
+  if (Object.keys(counts).length === 0) {
+    counts = countByMonth([...appState.payments, ...appState.mamaPayments]);
+  }
+
+  const months = Object.keys(counts);
+  if (months.length > 0) {
+    months.sort((a, b) => {
+      if (counts[b] !== counts[a]) return counts[b] - counts[a];
+      return a.localeCompare(b);
+    });
+    return months[0];
+  }
+
+  // কোনো ডেটা না থাকলে যদি মাসের প্রথম ৩ দিনের মধ্যে হয় তবে আগের মাস, নইলে চলতি মাস
+  const now = new Date();
+  if (now.getDate() <= 3) {
+    const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`;
+  }
+  return getCurrentMonthKey();
+}
+
+async function clearAllMonthlyData(monthKeyParam, options = {}) {
+  const isAutoClear = Boolean(options.isAutoClear);
+
+  if (!isAutoClear && currentUser !== "Admin") {
     alert("শুধু Admin মাসের হিসাব ক্লিয়ার করতে পারবে!");
-    return;
+    return false;
   }
 
   const monthKey = monthKeyParam || detectActiveMonthToClear();
-  const collections = ["meals", "payments", "mamaPayments"];
+  const box = document.getElementById("countdownBox");
+  if (!isAutoClear && box) {
+    box.innerText = `⏳ ${monthKey} মাসের হিসাব আর্কাইভ ও ক্লিয়ার হচ্ছে...`;
+  }
 
   try {
-    // ১. সবার আগের মাসের Opening Balance (Previous Balance) পড়ে রাখা
-    const membersSnap = await db.collection("members").get();
+    // ১. লাইভ ডেটা একবারে Firestore থেকে লোড করা
+    const [membersSnap, mealsSnap, paymentsSnap, mamaSnap, existingArchiveSnap] =
+      await Promise.all([
+        db.collection("members").get(),
+        db.collection("meals").get(),
+        db.collection("payments").get(),
+        db.collection("mamaPayments").get(),
+        db.collection("monthlyArchives").doc(monthKey).get()
+      ]);
+
     const prevOpeningMap = {};
+    const memberDocIdByName = {};
 
     membersSnap.forEach((doc) => {
       const data = doc.data();
       const name = data.name || doc.id;
       prevOpeningMap[name] = Number(data.openingBalance || 0);
+      memberDocIdByName[name] = doc.id;
     });
 
-    // ২. Archive ডকুমেন্ট তৈরি/আপডেট করা (পুরোনো মাসের হিসাব সংরক্ষণ)
-    await db.collection("monthlyArchives").doc(monthKey).set(
-      {
-        month: monthKey,
-        openingBalances: prevOpeningMap,
-        createdAt: new Date().toISOString()
-      },
-      { merge: true }
-    );
+    const archiveRef = db.collection("monthlyArchives").doc(monthKey);
+    const existingArchiveData = existingArchiveSnap.exists
+      ? existingArchiveSnap.data()
+      : null;
 
-    // ৩. চলতি মাসের meals, payments, mamaPayments আর্কাইভে সরানো ও লাইভ থেকে ক্লিয়ার করা
-    for (const col of collections) {
-      const snap = await db.collection(col).get();
+    // আগের থেকে এই মাসের আর্কাইভে openingBalances সেভ করা থাকলে সেটিই মূল ভিত্তি হবে (রি-রান সেফ)
+    const baseOpeningMap =
+      existingArchiveData && existingArchiveData.openingBalances
+        ? existingArchiveData.openingBalances
+        : prevOpeningMap;
 
-      for (const docItem of snap.docs) {
-        const data = docItem.data();
-        if (data.date && typeof data.date === "string" && data.date.startsWith(monthKey)) {
-          await db
-            .collection("monthlyArchives")
-            .doc(monthKey)
-            .collection(col)
-            .doc(docItem.id)
-            .set(data);
+    // ২. Archive ডকুমেন্ট তৈরি/আপডেট করা
+    const archiveMetaPayload = {
+      month: monthKey,
+      updatedAt: new Date().toISOString()
+    };
+    if (!existingArchiveData || !existingArchiveData.openingBalances) {
+      archiveMetaPayload.openingBalances = baseOpeningMap;
+      archiveMetaPayload.createdAt = new Date().toISOString();
+    }
+    await archiveRef.set(archiveMetaPayload, { merge: true });
 
-          await db.collection(col).doc(docItem.id).delete();
-        }
+    // ৩ক. মিল (meals): শুধু পরের মাসের নতুন মিল রেখে বাকি সব আর্কাইভ ও ক্লিয়ার করা
+    for (const docItem of mealsSnap.docs) {
+      const data = docItem.data();
+      const itemMonth = extractMonthKeyFromDate(data.date);
+      if (itemMonth && itemMonth > monthKey) {
+        continue;
       }
+
+      await archiveRef.collection("meals").doc(docItem.id).set(data);
+      await db.collection("meals").doc(docItem.id).delete();
     }
 
-    // ৪. আর্কাইভ করা ওই মাসের মিল খরচ ও গৃহীত জমা হিসাব করা
-    const archiveMealSnap = await db
-      .collection("monthlyArchives")
-      .doc(monthKey)
-      .collection("meals")
-      .get();
+    // ৩খ. মেম্বারদের জমা/চার্জ (payments) আর্কাইভ ও ক্লিয়ার করা
+    // অটো-ক্লিয়ারে: পেন্ডিং রিকোয়েস্ট ও পরের মাসের পেমেন্ট রেখে বাকি সব ক্লিয়ার হবে
+    // ম্যানুয়াল ক্লিয়ারে: ড্যাশবোর্ডের সব লাইভ পেমেন্ট (পরের মাসেরগুলো ছাড়া) আর্কাইভ ও ক্লিয়ার হবে
+    for (const docItem of paymentsSnap.docs) {
+      const data = docItem.data();
+      const itemMonth = extractMonthKeyFromDate(data.date);
 
-    const archivePaymentSnap = await db
-      .collection("monthlyArchives")
-      .doc(monthKey)
-      .collection("payments")
-      .get();
+      if (isAutoClear) {
+        if (itemMonth && itemMonth > monthKey) continue;
+        if (data.status !== "accepted") continue;
+      }
+
+      await archiveRef.collection("payments").doc(docItem.id).set(data);
+      await db.collection("payments").doc(docItem.id).delete();
+    }
+
+    // ৩গ. আলী ভাইকে দেওয়া টাকা (mamaPayments) আর্কাইভ ও ক্লিয়ার করা
+    for (const docItem of mamaSnap.docs) {
+      const data = docItem.data();
+      const itemMonth = extractMonthKeyFromDate(data.date);
+
+      if (isAutoClear && itemMonth && itemMonth > monthKey) {
+        continue;
+      }
+
+      await archiveRef.collection("mamaPayments").doc(docItem.id).set(data);
+      await db.collection("mamaPayments").doc(docItem.id).delete();
+    }
+
+    // ৪. আর্কাইভ করা সম্পূর্ণ মাসের মিল ও গৃহীত জমা পড়ে নিখুঁত অবশিষ্ট ব্যালেন্স বের করা
+    const [archiveMealSnap, archivePaymentSnap] = await Promise.all([
+      archiveRef.collection("meals").get(),
+      archiveRef.collection("payments").get()
+    ]);
 
     const memberData = {};
+    const allMemberNames = new Set([
+      ...Object.keys(prevOpeningMap),
+      ...Object.keys(baseOpeningMap)
+    ]);
 
-    // সব রেজিস্টার্ড মেম্বারকে অন্তর্ভুক্ত করা (যাতে মিল না থাকলেও আগের ব্যালেন্স হারিয়ে না যায়)
-    Object.keys(prevOpeningMap).forEach((name) => {
+    allMemberNames.forEach((name) => {
       memberData[name] = { deposit: 0, mealCost: 0 };
     });
 
@@ -1557,19 +1883,19 @@ async function clearAllMonthlyData(monthKeyParam) {
       }
     });
 
-    // ৫. অবশিষ্ট ব্যালেন্স = পূর্বের ব্যালেন্স + চলতি মাসের জমা - চলতি মাসের মিল খরচ
-    // এটি নতুন মাসের Previous Balance (openingBalance) হিসেবে সেভ হবে
+    // ৫. অবশিষ্ট ব্যালেন্স = ওই মাসের পূর্বের ব্যালেন্স + ওই মাসের গৃহীত জমা - ওই মাসের মিল খরচ
     const closingBalances = {};
 
     for (const user in memberData) {
-      const prevOpening = Number(prevOpeningMap[user] || 0);
+      const prevOpening = Number(baseOpeningMap[user] ?? prevOpeningMap[user] ?? 0);
       const deposit = Number(memberData[user].deposit || 0);
       const mealCost = Number(memberData[user].mealCost || 0);
       const remainingBalance = prevOpening + deposit - mealCost;
 
       closingBalances[user] = remainingBalance;
 
-      await db.collection("members").doc(user).set(
+      const docId = memberDocIdByName[user] || user;
+      await db.collection("members").doc(docId).set(
         {
           name: user,
           openingBalance: remainingBalance,
@@ -1579,25 +1905,207 @@ async function clearAllMonthlyData(monthKeyParam) {
       );
     }
 
-    // আর্কাইভেও ওই মাসের চূড়ান্ত ব্যালেন্স সংরক্ষণ করে রাখা
-    await db.collection("monthlyArchives").doc(monthKey).set(
+    const nowIso = new Date().toISOString();
+
+    await archiveRef.set(
       {
-        closingBalances: closingBalances
+        closingBalances: closingBalances,
+        clearedAt: nowIso,
+        clearType: isAutoClear ? "auto" : "manual"
       },
       { merge: true }
     );
 
-    // বিঃদ্রঃ পুরোনো মাসের কোনো Archive ডিলিট করা হবে না — সব পুরোনো মাসের হিসাব অক্ষত থাকবে।
-
-    alert(
-      `✅ ${monthKey} মাসের হিসাব সফলভাবে Archive ও ক্লিয়ার হয়েছে!\n\n` +
-      `সবার অবশিষ্ট ব্যালেন্স নতুন মাসের Previous Balance হিসেবে যুক্ত হয়ে গেছে।`
+    // ৬. অটো-ক্লিয়ার স্টেট আপডেট (যাতে একই মাস আর দ্বিতীয়বার ক্লিয়ার না হয়)
+    await db.collection("system").doc("autoClearState").set(
+      {
+        lastClearedMonth: monthKey,
+        targetMonth: monthKey,
+        status: "completed",
+        completedAt: Date.now(),
+        triggeredBy: currentUser || "auto"
+      },
+      { merge: true }
     );
 
-    location.reload();
+    if (!isAutoClear) {
+      if (box) box.innerText = `✅ ${monthKey} মাসের হিসাব সফলভাবে ক্লিয়ার হয়েছে!`;
+      alert(
+        `✅ ${monthKey} মাসের সব হিসাব (মিল, মেম্বারদের জমা ও আলী ভাইয়ের পেমেন্ট) সফলভাবে Archive ও ক্লিয়ার হয়েছে!\n\n` +
+        `সবার অবশিষ্ট টাকা এখন নতুন মাসের পূর্বের ব্যালেন্স (Previous Balance) হিসেবে শো করবে।`
+      );
+      location.reload();
+    } else {
+      setupDefaultDates(true);
+      updateMonthTransitionUI();
+    }
+
+    return true;
   } catch (err) {
     console.error("Clear month error:", err);
-    alert("মাস ক্লিয়ার করার সময় সমস্যা হয়েছে। আবার চেষ্টা করুন।");
+    if (!isAutoClear) {
+      if (box) box.innerText = "❌ মাস ক্লিয়ার করার সময় সমস্যা হয়েছে।";
+      alert("মাস ক্লিয়ার করার সময় সমস্যা হয়েছে: " + (err.message || err));
+    }
+    throw err;
+  }
+}
+
+// ==============================
+// AUTOMATIC MONTH CLEAR (LAST DAY AT 8:00 PM)
+// ==============================
+
+async function checkAndRunAutoMonthClear() {
+  if (isAutoClearRunningLocally) return;
+
+  const schedule = getMonthScheduleState();
+  let candidateMonth = "";
+  let isCatchUpMode = false;
+
+  if (schedule.isLastDay && schedule.hour >= AUTO_CLEAR_HOUR) {
+    // মাসের শেষ দিন রাত ৮:০০ টা বা তার পর
+    candidateMonth = schedule.currentMonthKey;
+  } else if (schedule.prevMonthKey >= AUTO_CLEAR_START_MONTH) {
+    // যদি মাসের শেষ দিন রাত ৮টা-১২টার মধ্যে কেউ ওয়েবসাইটে না ঢোকে, তবে নতুন মাসে প্রথমবার ঢুকলেই অটো-ক্লিয়ার হবে
+    candidateMonth = schedule.prevMonthKey;
+    isCatchUpMode = true;
+  } else {
+    return;
+  }
+
+  // নির্ধারিত শুরুর মাসের আগের কোনো মাসে অটো-ক্লিয়ার চলবে না
+  if (candidateMonth < AUTO_CLEAR_START_MONTH) {
+    return;
+  }
+
+  // লোকাল ক্যাশে আগেই ক্লিয়ার করা থাকলে সাথে সাথে বের হয়ে যাবে
+  if (
+    appState.autoClear &&
+    appState.autoClear.lastClearedMonth &&
+    appState.autoClear.lastClearedMonth >= candidateMonth
+  ) {
+    return;
+  }
+
+  isAutoClearRunningLocally = true;
+  const stateRef = db.collection("system").doc("autoClearState");
+
+  try {
+    // প্রথমবার সার্ভার থেকে চেক করে নেওয়া
+    const [stateSnap, archiveSnap] = await Promise.all([
+      stateRef.get(),
+      db.collection("monthlyArchives").doc(candidateMonth).get()
+    ]);
+
+    const stateData = stateSnap.exists ? stateSnap.data() : {};
+    if (stateData.lastClearedMonth && stateData.lastClearedMonth >= candidateMonth) {
+      appState.autoClear = stateData;
+      updateMonthTransitionUI();
+      return;
+    }
+
+    // যদি ওই মাস আগে থেকেই ম্যানুয়ালি ক্লিয়ার হয়ে থাকে
+    if (archiveSnap.exists && archiveSnap.data().clearedAt) {
+      await stateRef.set(
+        {
+          lastClearedMonth: candidateMonth,
+          targetMonth: candidateMonth,
+          status: "completed",
+          completedAt: Date.now()
+        },
+        { merge: true }
+      );
+      return;
+    }
+
+    // ক্যাচ-আপ মোডে (পরের মাসে) শুধু তখনই ক্লিয়ার করবে যদি আগের মাসের ডেটা সত্যিই বাকি থাকে
+    if (isCatchUpMode) {
+      const [mSnap, pSnap, mamaSnap] = await Promise.all([
+        db.collection("meals").get(),
+        db.collection("payments").get(),
+        db.collection("mamaPayments").get()
+      ]);
+
+      const hasUnclearData =
+        mSnap.docs.some((d) => {
+          const mk = extractMonthKeyFromDate(d.data().date);
+          return !mk || mk <= candidateMonth;
+        }) ||
+        pSnap.docs.some((d) => {
+          const item = d.data();
+          const mk = extractMonthKeyFromDate(item.date);
+          return item.status === "accepted" && (!mk || mk <= candidateMonth);
+        }) ||
+        mamaSnap.docs.some((d) => {
+          const mk = extractMonthKeyFromDate(d.data().date);
+          return !mk || mk <= candidateMonth;
+        });
+
+      if (!hasUnclearData) {
+        await stateRef.set(
+          {
+            lastClearedMonth: candidateMonth,
+            targetMonth: candidateMonth,
+            status: "completed",
+            completedAt: Date.now()
+          },
+          { merge: true }
+        );
+        return;
+      }
+    }
+
+    // Firestore Transaction দিয়ে লক নেওয়া (যাতে একসাথে একাধিক ইউজার ঢুকলেও ২ বার ক্লিয়ার না হয়)
+    const acquiredLock = await db.runTransaction(async (tx) => {
+      const freshDoc = await tx.get(stateRef);
+      const data = freshDoc.exists ? freshDoc.data() : {};
+      const nowMs = Date.now();
+
+      if (data.lastClearedMonth && data.lastClearedMonth >= candidateMonth) {
+        return false;
+      }
+
+      if (
+        data.status === "clearing" &&
+        data.targetMonth === candidateMonth &&
+        nowMs - Number(data.startedAt || 0) < 90000
+      ) {
+        return false;
+      }
+
+      tx.set(
+        stateRef,
+        {
+          status: "clearing",
+          targetMonth: candidateMonth,
+          startedAt: nowMs,
+          triggeredBy: currentUser || "auto"
+        },
+        { merge: true }
+      );
+      return true;
+    });
+
+    if (!acquiredLock) {
+      return;
+    }
+
+    await clearAllMonthlyData(candidateMonth, { isAutoClear: true });
+  } catch (err) {
+    console.warn("Auto month clear check skipped/error:", err);
+    try {
+      await stateRef.set(
+        {
+          status: "failed",
+          lastErrorAt: Date.now()
+        },
+        { merge: true }
+      );
+    } catch (e) {
+      // ignore lock release failure
+    }
+  } finally {
+    isAutoClearRunningLocally = false;
   }
 }
 
@@ -1709,9 +2217,10 @@ async function openMealFullscreen() {
   });
 
   const users = Array.from(usersSet).sort((a, b) => a.localeCompare(b));
-  const now = new Date();
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const monthLabel = getCurrentMonthKey();
+  const schedule = getMonthScheduleState();
+  const monthLabel = schedule.displayMonthKey;
+  const [sheetY, sheetM] = monthLabel.split("-").map(Number);
+  const daysInMonth = new Date(sheetY, sheetM, 0).getDate();
 
   let html = `
     <h2 style="text-align:center;margin:0 0 12px;">📊 চলতি মাসের মিল শিট (${monthLabel})</h2>
@@ -2125,8 +2634,14 @@ async function toggleAdminMealEditor() {
 
   const dateInput = document.getElementById("adminEditMealDate");
   if (dateInput) {
-    if (!dateInput.value) dateInput.value = getLocalMealDate();
-    dateInput.max = getLastDayOfCurrentMonthStr();
+    const sch = getMonthScheduleState();
+    if (!dateInput.value) {
+      dateInput.value =
+        sch.phase === "nextMonthOpen"
+          ? getFirstDayOfMonthStr(sch.nextMonthKey)
+          : getLocalMealDate();
+    }
+    dateInput.max = getLastDayOfMonthStr(sch.allowedMaxMonthKey);
   }
 
   populateMemberDropdowns(Object.keys(appState.members).sort((a, b) => a.localeCompare(b)));
